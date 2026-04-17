@@ -1,0 +1,2094 @@
+{
+  "datasets": [
+    {
+      "name": "supply_chain",
+      "displayName": "Supply Chain",
+      "queryLines": [
+        "SELECT\n",
+        "  l.l_extendedprice,\n",
+        "  l.l_discount,\n",
+        "  l.l_quantity,\n",
+        "  ps.ps_supplycost,\n",
+        "  s.s_suppkey,\n",
+        "  s.s_name,\n",
+        "  sn.n_name AS supplier_nation\n",
+        "FROM\n",
+        "  jass_ws.tpch_sf10.lineitem l\n",
+        "    JOIN jass_ws.tpch_sf10.partsupp ps\n",
+        "      ON l.l_partkey = ps.ps_partkey\n",
+        "      AND l.l_suppkey = ps.ps_suppkey\n",
+        "    JOIN jass_ws.tpch_sf10.supplier s\n",
+        "      ON l.l_suppkey = s.s_suppkey\n",
+        "    JOIN jass_ws.tpch_sf10.nation sn\n",
+        "      ON s.s_nationkey = sn.n_nationkey"
+      ],
+      "columns": [
+        {
+          "displayName": "Revenue",
+          "description": "Total revenue from line items",
+          "expression": "SUM(l_extendedprice * (1 - l_discount))"
+        },
+        {
+          "displayName": "Total Supply Cost",
+          "description": "Total supply cost = supplycost * quantity",
+          "expression": "SUM(ps_supplycost * l_quantity)"
+        },
+        {
+          "displayName": "Supplier Count",
+          "description": "Number of distinct suppliers",
+          "expression": "COUNT(DISTINCT s_suppkey)"
+        }
+      ]
+    },
+    {
+      "name": "sales_fact",
+      "displayName": "Sales Fact",
+      "queryLines": [
+        "SELECT\n",
+        "  l.l_extendedprice,\n",
+        "  l.l_discount,\n",
+        "  l.l_quantity,\n",
+        "  l.l_shipdate,\n",
+        "  o.o_orderkey,\n",
+        "  o.o_orderstatus,\n",
+        "  o.o_totalprice,\n",
+        "  o.o_orderdate,\n",
+        "  o.o_orderpriority,\n",
+        "  c.c_custkey,\n",
+        "  c.c_name,\n",
+        "  c.c_mktsegment,\n",
+        "  n.n_name AS customer_nation,\n",
+        "  r.r_name AS customer_region\n",
+        "FROM\n",
+        "  jass_ws.tpch_sf10.lineitem l\n",
+        "    JOIN jass_ws.tpch_sf10.orders o\n",
+        "      ON l.l_orderkey = o.o_orderkey\n",
+        "    JOIN jass_ws.tpch_sf10.customer c\n",
+        "      ON o.o_custkey = c.c_custkey\n",
+        "    JOIN jass_ws.tpch_sf10.nation n\n",
+        "      ON c.c_nationkey = n.n_nationkey\n",
+        "    JOIN jass_ws.tpch_sf10.region r\n",
+        "      ON n.n_regionkey = r.r_regionkey"
+      ],
+      "columns": [
+        {
+          "displayName": "Revenue",
+          "description": "Total revenue = extendedprice * (1 - discount)",
+          "expression": "SUM(l_extendedprice * (1 - l_discount))"
+        },
+        {
+          "displayName": "Order Month",
+          "description": "Order date truncated to month for time series",
+          "expression": "DATE_TRUNC('MONTH', o_orderdate)"
+        },
+        {
+          "displayName": "Order Count",
+          "description": "Distinct count of orders",
+          "expression": "COUNT(DISTINCT o_orderkey)"
+        },
+        {
+          "displayName": "Avg Order Value",
+          "description": "Average order value = revenue / distinct orders",
+          "expression": "TRY_DIVIDE(SUM(l_extendedprice * (1 - l_discount)), COUNT(DISTINCT o_orderkey))"
+        },
+        {
+          "displayName": "Pct of Total Revenue",
+          "description": "Coarser LOD: each order status's share of total revenue, adapts to viz groupings",
+          "expression": "100 * SUM(l_extendedprice * (1 - l_discount)) / (SUM(l_extendedprice * (1 - l_discount)) AGGREGATE OVER (PARTITION BY * EXCEPT (o_orderstatus)))"
+        },
+        {
+          "displayName": "Region Revenue Benchmark",
+          "description": "Fixed LOD: total revenue for the region, constant regardless of viz grouping",
+          "expression": "SUM(l_extendedprice * (1 - l_discount)) OVER (PARTITION BY customer_region)"
+        },
+        {
+          "displayName": "Customer Lifetime Revenue",
+          "description": "Fixed LOD: total revenue per customer, stays constant across groupings",
+          "expression": "SUM(l_extendedprice * (1 - l_discount)) OVER (PARTITION BY c_custkey)"
+        },
+        {
+          "displayName": "Customer Revenue Tier",
+          "description": "Fixed LOD: customer tier based on lifetime revenue",
+          "expression": "CASE WHEN SUM(l_extendedprice * (1 - l_discount)) OVER (PARTITION BY c_custkey) < 1000000 THEN 'Under $1M' WHEN SUM(l_extendedprice * (1 - l_discount)) OVER (PARTITION BY c_custkey) < 3000000 THEN '$1M-$3M' WHEN SUM(l_extendedprice * (1 - l_discount)) OVER (PARTITION BY c_custkey) < 5000000 THEN '$3M-$5M' ELSE 'Over $5M' END"
+        },
+        {
+          "displayName": "Lines Per Order",
+          "description": "Fixed LOD: number of line items per order for histogram",
+          "expression": "COUNT(*) OVER (PARTITION BY o_orderkey)"
+        }
+      ]
+    },
+    {
+      "name": "top_customers",
+      "displayName": "Top Customers",
+      "queryLines": [
+        "SELECT\n",
+        "  c.c_name,\n",
+        "  c.c_mktsegment,\n",
+        "  n.n_name AS customer_nation,\n",
+        "  r.r_name AS customer_region,\n",
+        "  SUM(l.l_extendedprice * (1 - l.l_discount)) AS revenue\n",
+        "FROM\n",
+        "  jass_ws.tpch_sf10.lineitem l\n",
+        "    JOIN jass_ws.tpch_sf10.orders o\n",
+        "      ON l.l_orderkey = o.o_orderkey\n",
+        "    JOIN jass_ws.tpch_sf10.customer c\n",
+        "      ON o.o_custkey = c.c_custkey\n",
+        "    JOIN jass_ws.tpch_sf10.nation n\n",
+        "      ON c.c_nationkey = n.n_nationkey\n",
+        "    JOIN jass_ws.tpch_sf10.region r\n",
+        "      ON n.n_regionkey = r.r_regionkey\n",
+        "GROUP BY\n",
+        "  c.c_name,\n",
+        "  c.c_mktsegment,\n",
+        "  n.n_name,\n",
+        "  r.r_name\n",
+        "ORDER BY\n",
+        "  revenue DESC\n",
+        "LIMIT 10"
+      ]
+    },
+    {
+      "name": "cache_test_small",
+      "displayName": "Cache Test (Small ≤100K rows)",
+      "queryLines": [
+        "SELECT\n",
+        "  r.r_name AS region,\n",
+        "  n.n_name AS nation,\n",
+        "  YEAR(o.o_orderdate) AS order_year,\n",
+        "  c.c_mktsegment AS market_segment,\n",
+        "  o.o_orderstatus AS order_status,\n",
+        "  o.o_orderpriority AS order_priority,\n",
+        "  COUNT(DISTINCT o.o_orderkey) AS order_count,\n",
+        "  COUNT(*) AS lineitem_count,\n",
+        "  SUM(l.l_extendedprice * (1 - l.l_discount)) AS revenue,\n",
+        "  SUM(l.l_quantity) AS total_quantity,\n",
+        "  AVG(l.l_extendedprice) AS avg_price\n",
+        "FROM\n",
+        "  jass_ws.tpch_sf10.lineitem l\n",
+        "    JOIN jass_ws.tpch_sf10.orders o\n",
+        "      ON l.l_orderkey = o.o_orderkey\n",
+        "    JOIN jass_ws.tpch_sf10.customer c\n",
+        "      ON o.o_custkey = c.c_custkey\n",
+        "    JOIN jass_ws.tpch_sf10.nation n\n",
+        "      ON c.c_nationkey = n.n_nationkey\n",
+        "    JOIN jass_ws.tpch_sf10.region r\n",
+        "      ON n.n_regionkey = r.r_regionkey\n",
+        "GROUP BY\n",
+        "  r.r_name,\n",
+        "  n.n_name,\n",
+        "  YEAR(o.o_orderdate),\n",
+        "  c.c_mktsegment,\n",
+        "  o.o_orderstatus,\n",
+        "  o.o_orderpriority"
+      ]
+    }
+  ],
+  "pages": [
+    {
+      "name": "84b944d5",
+      "displayName": "Page 1",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## TPC-H Sales & Supply Chain Analytics\n",
+                "Multi-table analysis across lineitem, orders, customer, supplier, nation, and region."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_region",
+            "queries": [
+              {
+                "name": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde9d7012ca9bcc41c5b243ebac_customer_region",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "customer_region",
+                      "expression": "`customer_region`"
+                    },
+                    {
+                      "name": "customer_region_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Region",
+                "showTitle": true
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "customer_region",
+                    "queryName": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde9d7012ca9bcc41c5b243ebac_customer_region"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 3,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_nation",
+            "queries": [
+              {
+                "name": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde9d7012ca9bcc41c5b243ebac_customer_nation",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "customer_nation",
+                      "expression": "`customer_nation`"
+                    },
+                    {
+                      "name": "customer_nation_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              },
+              {
+                "name": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde96c2194f9edcdcf25222e678_supplier_nation",
+                "query": {
+                  "datasetName": "supply_chain",
+                  "fields": [
+                    {
+                      "name": "supplier_nation",
+                      "expression": "`supplier_nation`"
+                    },
+                    {
+                      "name": "supplier_nation_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Nation",
+                "showTitle": true
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "customer_nation",
+                    "queryName": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde9d7012ca9bcc41c5b243ebac_customer_nation"
+                  },
+                  {
+                    "fieldName": "supplier_nation",
+                    "queryName": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde96c2194f9edcdcf25222e678_supplier_nation"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 3,
+            "width": 3,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_segment",
+            "queries": [
+              {
+                "name": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde9d7012ca9bcc41c5b243ebac_c_mktsegment",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "c_mktsegment",
+                      "expression": "`c_mktsegment`"
+                    },
+                    {
+                      "name": "c_mktsegment_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Market Segment",
+                "showTitle": true
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "c_mktsegment",
+                    "queryName": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde9d7012ca9bcc41c5b243ebac_c_mktsegment"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 2,
+            "width": 6,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_date",
+            "queries": [
+              {
+                "name": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde9d7012ca9bcc41c5b243ebac_o_orderdate",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "o_orderdate",
+                      "expression": "`o_orderdate`"
+                    },
+                    {
+                      "name": "o_orderdate_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Order Date Range",
+                "showTitle": true
+              },
+              "widgetType": "filter-date-range-picker",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "o_orderdate",
+                    "queryName": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde9d7012ca9bcc41c5b243ebac_o_orderdate"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 3,
+            "width": 8,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_revenue",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "measure(Revenue)",
+                      "expression": "MEASURE(`Revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Total Revenue",
+                "showTitle": true
+              },
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Revenue)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 1
+                    },
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Revenue"
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_orders",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "countdistinct(o_orderkey)",
+                      "expression": "COUNT(DISTINCT `o_orderkey`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Total Orders",
+                "showTitle": true
+              },
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "countdistinct(o_orderkey)",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    },
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Order Count"
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 3,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_aov",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "measure(Avg Order Value)",
+                      "expression": "MEASURE(`Avg Order Value`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Avg Order Value",
+                "showTitle": true
+              },
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "measure(Avg Order Value)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 2
+                    },
+                    "abbreviation": "none"
+                  },
+                  "displayName": "Avg Order Value"
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "kpi_suppliers",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "supply_chain",
+                  "fields": [
+                    {
+                      "name": "countdistinct(s_suppkey)",
+                      "expression": "COUNT(DISTINCT `s_suppkey`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Active Suppliers",
+                "showTitle": true
+              },
+              "widgetType": "counter",
+              "encodings": {
+                "value": {
+                  "fieldName": "countdistinct(s_suppkey)",
+                  "format": {
+                    "type": "number-plain",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 0
+                    },
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Supplier Count"
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 9,
+            "y": 4,
+            "width": 3,
+            "height": 3
+          }
+        },
+        {
+          "widget": {
+            "name": "revenue_over_time",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "customer_region",
+                      "expression": "`customer_region`"
+                    },
+                    {
+                      "name": "Order Month",
+                      "expression": "`Order Month`"
+                    },
+                    {
+                      "name": "measure(Revenue)",
+                      "expression": "MEASURE(`Revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "frame": {
+                "title": "Revenue Over Time",
+                "showTitle": true
+              },
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "Order Month",
+                  "displayName": "Order Month",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(Revenue)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 1
+                    },
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Revenue",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "customer_region",
+                  "displayName": "Region",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 12,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "revenue_by_region",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "customer_region",
+                      "expression": "`customer_region`"
+                    },
+                    {
+                      "name": "measure(Revenue)",
+                      "expression": "MEASURE(`Revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "frame": {
+                "title": "Revenue by Region",
+                "showTitle": true
+              },
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "customer_region",
+                  "displayName": "Region",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "y-reversed"
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(Revenue)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 1
+                    },
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Revenue",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "customer_region",
+                  "legend": {
+                    "hide": true
+                  },
+                  "displayName": "Region",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 14,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "order_status",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "measure(Order Count)",
+                      "expression": "MEASURE(`Order Count`)"
+                    },
+                    {
+                      "name": "o_orderstatus",
+                      "expression": "`o_orderstatus`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "frame": {
+                "title": "Order Status Distribution",
+                "showTitle": true
+              },
+              "widgetType": "pie",
+              "encodings": {
+                "angle": {
+                  "fieldName": "measure(Order Count)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Order Count"
+                },
+                "color": {
+                  "fieldName": "o_orderstatus",
+                  "displayName": "Order Status",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 14,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "top_customers",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "top_customers",
+                  "fields": [
+                    {
+                      "name": "customer_nation",
+                      "expression": "`customer_nation`"
+                    },
+                    {
+                      "name": "c_name",
+                      "expression": "`c_name`"
+                    },
+                    {
+                      "name": "sum(revenue)",
+                      "expression": "SUM(`revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "frame": {
+                "title": "Top 10 Customers by Revenue",
+                "showTitle": true
+              },
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "c_name",
+                  "displayName": "Customer",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "y-reversed"
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "sum(revenue)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 1
+                    },
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Revenue",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "customer_nation",
+                  "legend": {
+                    "hide": true
+                  },
+                  "displayName": "Nation",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 21,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "supply_vs_revenue",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "supply_chain",
+                  "fields": [
+                    {
+                      "name": "supplier_nation",
+                      "expression": "`supplier_nation`"
+                    },
+                    {
+                      "name": "measure(Revenue)",
+                      "expression": "MEASURE(`Revenue`)"
+                    },
+                    {
+                      "name": "measure(Total Supply Cost)",
+                      "expression": "MEASURE(`Total Supply Cost`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "frame": {
+                "title": "Supply Cost vs Revenue by Nation",
+                "showTitle": true
+              },
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "supplier_nation",
+                  "displayName": "Supplier Nation",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "primary": {
+                    "fields": [
+                      {
+                        "fieldName": "measure(Revenue)",
+                        "displayName": "Revenue"
+                      }
+                    ],
+                    "scale": {
+                      "type": "quantitative"
+                    }
+                  },
+                  "secondary": {
+                    "fields": [
+                      {
+                        "fieldName": "measure(Total Supply Cost)",
+                        "displayName": "Total Supply Cost"
+                      }
+                    ],
+                    "scale": {
+                      "type": "quantitative"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 21,
+            "width": 6,
+            "height": 7
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "region_details",
+      "displayName": "Region Details",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Region Details\n",
+                "Drill-through target — right-click a region on Page 1 to navigate here with the region pre-filtered."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_region",
+            "queries": [
+              {
+                "name": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde9d7012ca9bcc41c5b243ebac_customer_region",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "customer_region",
+                      "expression": "`customer_region`"
+                    },
+                    {
+                      "name": "customer_region_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Region",
+                "showTitle": true
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "customer_region",
+                    "queryName": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde9d7012ca9bcc41c5b243ebac_customer_region"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 1,
+            "width": 4,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_date",
+            "queries": [
+              {
+                "name": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde9d7012ca9bcc41c5b243ebac_o_orderdate",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "o_orderdate",
+                      "expression": "`o_orderdate`"
+                    },
+                    {
+                      "name": "o_orderdate_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Order Date Range",
+                "showTitle": true
+              },
+              "widgetType": "filter-date-range-picker",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "o_orderdate",
+                    "queryName": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f12dde9d7012ca9bcc41c5b243ebac_o_orderdate"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 1,
+            "width": 8,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "revenue_by_nation",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "customer_nation",
+                      "expression": "`customer_nation`"
+                    },
+                    {
+                      "name": "measure(Revenue)",
+                      "expression": "MEASURE(`Revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "frame": {
+                "title": "Revenue by Nation",
+                "showTitle": true
+              },
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "customer_nation",
+                  "displayName": "Nation",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "y-reversed"
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(Revenue)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 1
+                    },
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Revenue",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "customer_nation",
+                  "legend": {
+                    "hide": true
+                  },
+                  "displayName": "Nation",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "revenue_by_segment",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "measure(Revenue)",
+                      "expression": "MEASURE(`Revenue`)"
+                    },
+                    {
+                      "name": "c_mktsegment",
+                      "expression": "`c_mktsegment`"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "frame": {
+                "title": "Revenue by Market Segment",
+                "showTitle": true
+              },
+              "widgetType": "pie",
+              "encodings": {
+                "angle": {
+                  "fieldName": "measure(Revenue)",
+                  "scale": {
+                    "type": "quantitative"
+                  },
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 1
+                    },
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Revenue"
+                },
+                "color": {
+                  "fieldName": "c_mktsegment",
+                  "displayName": "Market Segment",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 6,
+            "y": 2,
+            "width": 6,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "revenue_trend",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "customer_nation",
+                      "expression": "`customer_nation`"
+                    },
+                    {
+                      "name": "Order Month",
+                      "expression": "`Order Month`"
+                    },
+                    {
+                      "name": "measure(Revenue)",
+                      "expression": "MEASURE(`Revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "frame": {
+                "title": "Revenue Trend",
+                "showTitle": true
+              },
+              "widgetType": "line",
+              "encodings": {
+                "x": {
+                  "fieldName": "Order Month",
+                  "displayName": "Order Month",
+                  "scale": {
+                    "type": "temporal"
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(Revenue)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 1
+                    },
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Revenue",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "customer_nation",
+                  "displayName": "Nation",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 9,
+            "width": 12,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "detail_table",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "c_name",
+                      "expression": "`c_name`"
+                    },
+                    {
+                      "name": "customer_nation",
+                      "expression": "`customer_nation`"
+                    },
+                    {
+                      "name": "c_mktsegment",
+                      "expression": "`c_mktsegment`"
+                    },
+                    {
+                      "name": "o_orderpriority",
+                      "expression": "`o_orderpriority`"
+                    },
+                    {
+                      "name": "o_orderstatus",
+                      "expression": "`o_orderstatus`"
+                    },
+                    {
+                      "name": "measure(Revenue)",
+                      "expression": "MEASURE(`Revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Order Details",
+                "showTitle": true
+              },
+              "rowsPerPage": 25,
+              "widgetType": "table",
+              "encodings": {
+                "columns": [
+                  {
+                    "fieldName": "c_name",
+                    "displayName": "Customer"
+                  },
+                  {
+                    "fieldName": "customer_nation",
+                    "displayName": "Nation"
+                  },
+                  {
+                    "fieldName": "c_mktsegment",
+                    "displayName": "Market Segment"
+                  },
+                  {
+                    "fieldName": "o_orderpriority",
+                    "displayName": "Order Priority"
+                  },
+                  {
+                    "fieldName": "o_orderstatus",
+                    "displayName": "Order Status"
+                  },
+                  {
+                    "fieldName": "measure(Revenue)",
+                    "displayName": "Revenue"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 16,
+            "width": 12,
+            "height": 7
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "lod_examples",
+      "displayName": "LOD Examples",
+      "layout": [
+        {
+          "widget": {
+            "name": "title",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Level of Detail (LOD) Expression Examples\n",
+                "Four concrete examples showing how Fixed and Coarser LOD calculations work on the TPC-H dataset."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "text_pct",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### 1. Order Status Share of Revenue by Region (Coarser LOD)\n",
+                "Each order status's share of total revenue. Uses `AGGREGATE OVER (PARTITION BY * EXCEPT (o_orderstatus))` — the denominator dynamically removes order status from the grouping. Notice how **P (Partial)** is a tiny sliver (∼2.5%) compared to **O (Open)** and **F (Fulfilled)** (∼48.7% each). Hover to see the exact percentage."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 2,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "text_benchmark",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### 2. Nation Revenue vs Region Benchmark (Fixed LOD)\n",
+                "Bars show each nation's revenue. The line shows the region's total revenue via `SUM(...) OVER (PARTITION BY customer_region)` — a fixed value that stays constant no matter how the chart groups data. Useful for comparing individual performance against a group benchmark."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 11,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "text_cohort",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### 3. Customer Revenue Tiers (Fixed LOD → Multi-Level Aggregation)\n",
+                "First, `SUM(...) OVER (PARTITION BY c_custkey)` computes each customer's lifetime revenue (Fixed LOD). Then a CASE expression buckets customers into tiers. Finally, the chart counts customers per tier — an aggregate of an aggregate, impossible without LOD."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 20,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "text_histogram",
+            "multilineTextboxSpec": {
+              "lines": [
+                "### 4. Order Line Count Distribution (Fixed LOD → Histogram)\n",
+                "`COUNT(*) OVER (PARTITION BY o_orderkey)` computes the number of line items per order as a fixed dimension. The chart then counts how many orders fall into each line-count bucket — another multi-level aggregation enabled by Fixed LOD."
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 29,
+            "width": 12,
+            "height": 2
+          }
+        },
+        {
+          "widget": {
+            "name": "chart_pct",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "o_orderstatus",
+                      "expression": "`o_orderstatus`"
+                    },
+                    {
+                      "name": "measure(Pct of Total Revenue)",
+                      "expression": "MEASURE(`Pct of Total Revenue`)"
+                    },
+                    {
+                      "name": "customer_region",
+                      "expression": "`customer_region`"
+                    },
+                    {
+                      "name": "measure(Revenue)",
+                      "expression": "MEASURE(`Revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "frame": {
+                "title": "Order Status Share of Revenue by Region",
+                "showTitle": true
+              },
+              "mark": {
+                "layout": "stack"
+              },
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "customer_region",
+                  "displayName": "Region",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "y-reversed"
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "measure(Revenue)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 1
+                    },
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Revenue",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "o_orderstatus",
+                  "displayName": "Order Status",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                },
+                "extra": [
+                  {
+                    "fieldName": "measure(Pct of Total Revenue)",
+                    "displayName": "% of Total"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 4,
+            "width": 12,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "chart_benchmark",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "customer_nation",
+                      "expression": "`customer_nation`"
+                    },
+                    {
+                      "name": "measure(Revenue)",
+                      "expression": "MEASURE(`Revenue`)"
+                    },
+                    {
+                      "name": "avg(Region Revenue Benchmark)",
+                      "expression": "AVG(`Region Revenue Benchmark`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 1,
+              "frame": {
+                "title": "Nation Revenue vs Region Benchmark",
+                "showTitle": true
+              },
+              "widgetType": "combo",
+              "encodings": {
+                "x": {
+                  "fieldName": "customer_nation",
+                  "displayName": "Nation",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "y": {
+                  "primary": {
+                    "fields": [
+                      {
+                        "fieldName": "measure(Revenue)",
+                        "displayName": "Nation Revenue"
+                      }
+                    ],
+                    "scale": {
+                      "type": "quantitative"
+                    }
+                  },
+                  "secondary": {
+                    "fields": [
+                      {
+                        "fieldName": "avg(Region Revenue Benchmark)",
+                        "displayName": "Region Benchmark"
+                      }
+                    ],
+                    "scale": {
+                      "type": "quantitative"
+                    }
+                  }
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 13,
+            "width": 12,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "chart_cohort",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "Customer Revenue Tier",
+                      "expression": "`Customer Revenue Tier`"
+                    },
+                    {
+                      "name": "countdistinct(c_custkey)",
+                      "expression": "COUNT(DISTINCT `c_custkey`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "frame": {
+                "title": "Customer Count by Revenue Tier",
+                "showTitle": true
+              },
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "Customer Revenue Tier",
+                  "displayName": "Revenue Tier",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "custom-order",
+                      "orderedValues": [
+                        "Under $1M",
+                        "$1M-$3M",
+                        "$3M-$5M",
+                        "Over $5M"
+                      ]
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "countdistinct(c_custkey)",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Customers",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "Customer Revenue Tier",
+                  "legend": {
+                    "hide": true
+                  },
+                  "displayName": "Revenue Tier",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 22,
+            "width": 12,
+            "height": 7
+          }
+        },
+        {
+          "widget": {
+            "name": "chart_histogram",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "sales_fact",
+                  "fields": [
+                    {
+                      "name": "Lines Per Order",
+                      "expression": "`Lines Per Order`"
+                    },
+                    {
+                      "name": "countdistinct(o_orderkey)",
+                      "expression": "COUNT(DISTINCT `o_orderkey`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "frame": {
+                "title": "Orders by Line Item Count",
+                "showTitle": true
+              },
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "Lines Per Order",
+                  "displayName": "Lines Per Order",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "y": {
+                  "fieldName": "countdistinct(o_orderkey)",
+                  "format": {
+                    "type": "number-plain",
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Order Count",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "Lines Per Order",
+                  "legend": {
+                    "hide": true
+                  },
+                  "displayName": "Lines Per Order",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 31,
+            "width": 12,
+            "height": 7
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    },
+    {
+      "name": "cache_testing",
+      "displayName": "Cache Testing",
+      "layout": [
+        {
+          "widget": {
+            "name": "intro_text",
+            "multilineTextboxSpec": {
+              "lines": [
+                "## Client-Side Cache Test\n",
+                "This page uses the **Cache Test (Small ≤100K rows)** dataset — a pre-aggregated query (\\~2,600 rows) that falls well under the 100K-row / 100MB threshold.\n",
+                "\n",
+                "**Expected behavior:** After the initial dataset load, all filter and aggregation changes are processed **client-side in the browser** — no new warehouse queries are generated.\n",
+                "\n",
+                "**How to verify:**\n",
+                "1. Open **Query History** in a separate tab.\n",
+                "2. Note the timestamp of the last query for this dataset.\n",
+                "3. Change the Region filter below and observe the bar chart update.\n",
+                "4. Check Query History — **no new query** should appear, confirming client-side cache is serving the data.\n",
+                "\n",
+                "**Compare with Page 1** (which uses the large `Sales Fact` dataset with \\~60M rows). Changing filters there generates new backend queries visible in Query History.\n",
+                "\n",
+                "| Behavior | Small dataset (this page) | Large dataset (Page 1) |\n",
+                "|---|---|---|\n",
+                "| Filter/agg processing | Browser (client-side) | Warehouse (backend) |\n",
+                "| New queries on filter change | No | Yes |\n",
+                "| Appears in Query History | Only initial load | Every interaction |"
+              ]
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 0,
+            "width": 12,
+            "height": 6
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_region",
+            "queries": [
+              {
+                "name": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f1345bb1df19b78a7b82f0798c56ae_region",
+                "query": {
+                  "datasetName": "cache_test_small",
+                  "fields": [
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "region_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Region",
+                "showTitle": true
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "region",
+                    "queryName": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f1345bb1df19b78a7b82f0798c56ae_region"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 6,
+            "width": 4,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_segment",
+            "queries": [
+              {
+                "name": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f1345bb1df19b78a7b82f0798c56ae_market_segment",
+                "query": {
+                  "datasetName": "cache_test_small",
+                  "fields": [
+                    {
+                      "name": "market_segment",
+                      "expression": "`market_segment`"
+                    },
+                    {
+                      "name": "market_segment_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Market Segment",
+                "showTitle": true
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "market_segment",
+                    "queryName": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f1345bb1df19b78a7b82f0798c56ae_market_segment"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 4,
+            "y": 6,
+            "width": 4,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "filter_priority",
+            "queries": [
+              {
+                "name": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f1345bb1df19b78a7b82f0798c56ae_order_priority",
+                "query": {
+                  "datasetName": "cache_test_small",
+                  "fields": [
+                    {
+                      "name": "order_priority",
+                      "expression": "`order_priority`"
+                    },
+                    {
+                      "name": "order_priority_associativity",
+                      "expression": "COUNT_IF(`associative_filter_predicate_group`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 2,
+              "frame": {
+                "title": "Order Priority",
+                "showTitle": true
+              },
+              "widgetType": "filter-multi-select",
+              "encodings": {
+                "fields": [
+                  {
+                    "fieldName": "order_priority",
+                    "queryName": "dashboards/01f12dde0765145fb8a6cb9c262ecdab/datasets/01f1345bb1df19b78a7b82f0798c56ae_order_priority"
+                  }
+                ]
+              }
+            }
+          },
+          "position": {
+            "x": 8,
+            "y": 6,
+            "width": 4,
+            "height": 1
+          }
+        },
+        {
+          "widget": {
+            "name": "revenue_by_region",
+            "queries": [
+              {
+                "name": "main_query",
+                "query": {
+                  "datasetName": "cache_test_small",
+                  "fields": [
+                    {
+                      "name": "market_segment",
+                      "expression": "`market_segment`"
+                    },
+                    {
+                      "name": "region",
+                      "expression": "`region`"
+                    },
+                    {
+                      "name": "sum(revenue)",
+                      "expression": "SUM(`revenue`)"
+                    }
+                  ],
+                  "disaggregated": false
+                }
+              }
+            ],
+            "spec": {
+              "version": 3,
+              "frame": {
+                "title": "Revenue by Region (Cached Client-Side)",
+                "showTitle": true
+              },
+              "mark": {
+                "layout": "stack"
+              },
+              "widgetType": "bar",
+              "encodings": {
+                "x": {
+                  "fieldName": "region",
+                  "displayName": "Region",
+                  "scale": {
+                    "type": "categorical",
+                    "sort": {
+                      "by": "y-reversed"
+                    }
+                  }
+                },
+                "y": {
+                  "fieldName": "sum(revenue)",
+                  "format": {
+                    "type": "number-currency",
+                    "currencyCode": "USD",
+                    "decimalPlaces": {
+                      "type": "exact",
+                      "places": 1
+                    },
+                    "abbreviation": "compact"
+                  },
+                  "displayName": "Revenue",
+                  "scale": {
+                    "type": "quantitative"
+                  }
+                },
+                "color": {
+                  "fieldName": "market_segment",
+                  "displayName": "Market Segment",
+                  "scale": {
+                    "type": "categorical"
+                  }
+                },
+                "label": {
+                  "show": true
+                }
+              }
+            }
+          },
+          "position": {
+            "x": 0,
+            "y": 7,
+            "width": 12,
+            "height": 7
+          }
+        }
+      ],
+      "pageType": "PAGE_TYPE_CANVAS",
+      "layoutVersion": "GRID_V1"
+    }
+  ],
+  "uiSettings": {
+    "theme": {
+      "visualizationColors": [
+        "#2563EB",
+        "#16A34A",
+        "#DC2626",
+        "#F59E0B",
+        "#8B5CF6",
+        "#06B6D4",
+        "#EC4899",
+        "#84CC16"
+      ],
+      "widgetHeaderAlignment": "LEFT"
+    },
+    "applyModeEnabled": false
+  }
+}
